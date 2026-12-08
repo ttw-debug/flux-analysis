@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>通量系統資料分析</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>window.XLSX||document.write('<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"><\/script>')</script>
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
+<script>window.Plotly||document.write('<script src="https://unpkg.com/plotly.js-dist-min@2.35.2/plotly.min.js"><\/script>')</script>
+<script>window.Plotly||document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.35.2/plotly.min.js"><\/script>')</script>
+<style>
+:root{--ink:#fafafa;--mut:#a3a8b8;--line:#31333f;--bg:#0e1117;--ac:#ff4b4b;--fld:#262730}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
+main{max-width:1200px;margin:0 auto;padding:24px 16px 64px}
+h1{margin:0;font-size:30px}h3{margin:22px 0 6px;font-size:21px}
+.sub,.hint{color:var(--mut)}.sub{margin:4px 0 20px}
+#drop{border:2px dashed #555a6b;border-radius:10px;background:var(--fld);padding:26px;text-align:center;cursor:pointer}
+#drop.on{border-color:var(--ac)}#drop b{color:var(--ink)}
+#stat{margin:14px 0}
+.ok,.info,.warn{padding:14px 18px;border-radius:8px;margin:8px 0}
+.ok{background:#1b3a2a;color:#d8f5e3}.info{background:#16293b;color:#cfe3f7}.warn{background:#3d371a;color:#fff1b8}
+.tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin-top:18px}
+.tabs button{border:0;background:none;padding:10px 14px;font:inherit;color:var(--ink);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button.on{color:var(--ac);border-color:var(--ac)}
+.panel{display:none;padding:12px 0}.panel.on{display:block}
+.row{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-end;margin-bottom:12px}
+label{display:block;font-size:14px;color:var(--ink);margin-bottom:4px}
+select{font:inherit;padding:9px 10px;background:var(--fld);color:var(--ink);border:1px solid transparent;border-radius:8px;min-width:300px;max-width:100%}
+select:focus{border-color:var(--ac);outline:0}
+.ms{position:relative;max-width:100%;margin-bottom:12px}
+.box{display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:var(--fld);border-radius:8px;padding:6px 10px;min-height:44px;cursor:text;border:1px solid transparent}
+.ms.open .box{border-color:var(--ac)}
+#ts-tags{display:contents}
+.tag{background:var(--ac);color:#fff;border-radius:6px;padding:2px 8px;font-size:14px}
+.tag i{cursor:pointer;margin-left:6px;font-style:normal}
+#ts-q{flex:1;min-width:140px;background:none;border:0;color:var(--ink);font:inherit;outline:0}
+#ts-clr{margin-left:auto;cursor:pointer;color:#aaa}
+.dd{display:none;position:absolute;z-index:20;left:0;right:0;top:100%;margin-top:4px;max-height:320px;overflow:auto;background:var(--fld);border-radius:8px;box-shadow:0 6px 20px #000b}
+.ms.open .dd{display:block}
+.it{padding:8px 14px;cursor:pointer}.it:hover{background:#3a3c4a}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:14px 0}
+.kpi small{color:var(--ink);display:block}.kpi b{font-size:34px;font-weight:400}
+button.act{font:inherit;background:var(--bg);color:var(--ink);border:1px solid #555a6b;border-radius:8px;padding:8px 16px;cursor:pointer;margin-top:12px}
+button.act:hover{border-color:var(--ac);color:var(--ac)}
+.tw{overflow:auto;max-height:360px;border:1px solid var(--line);margin-top:8px}
+table{border-collapse:collapse;font-size:13px;white-space:nowrap}
+th,td{padding:4px 10px;border-bottom:1px solid var(--line);text-align:right}
+th{position:sticky;top:0;background:#1c1f2b}
+details{margin:10px 0}summary{cursor:pointer}
+hr{border:0;border-top:1px solid var(--line);margin:18px 0}
+</style>
+</head>
+<body>
+<main>
+<h1>通量系統資料分析</h1>
+<p class="sub">一次載入整月通量檔案,自動合併日期時間、辨識單位,提供時間序列、ET 與降雨量每日累積儀表板。資料只在你的瀏覽器內處理,不會上傳。</p>
+
+<div id="drop"><b>點此選取檔案,或把整月份檔案拖曳到這裡</b><br><span class="hint">支援 xlsx、xls、csv、txt,可一次選取多個檔案</span>
+<input id="file" type="file" multiple accept=".xlsx,.xls,.csv,.txt" hidden></div>
+<div id="stat"></div>
+<div id="app" hidden>
+  <details><summary>檢視合併後資料的前 5 筆與後 5 筆</summary><div class="tw" id="prev"></div></details>
+  <div class="tabs">
+    <button class="on" data-t="ts">📈 通量時間序列趨勢</button>
+    <button data-t="et">💧 ET 每日累積儀表板</button>
+    <button data-t="rain">🌧️ 降雨量每日累積儀表板</button>
+  </div>
+  <section class="panel on" id="p-ts">
+    <div class="row">
+      <div><label>選擇【時間 / 日期】欄位</label><select id="ts-time"></select></div>
+      <label><input type="checkbox" id="ts-inv" checked> 排除 -9999 無效值</label>
+      <label><input type="checkbox" id="ts-sep"> 每個指標分開一格顯示</label>
+    </div>
+    <label>選擇要分析的【數值】欄位(可多選)</label>
+    <div class="ms" id="ts-ms"><div class="box"><span id="ts-tags"></span><input id="ts-q" autocomplete="off"><b id="ts-clr" title="清除全部">✕</b></div><div class="dd" id="ts-dd"></div></div>
+    <div id="ts-out"></div>
+  </section>
+  <section class="panel" id="p-et"></section>
+  <section class="panel" id="p-rain"></section>
+</div>
+</main>
+
+<script>
+const UNITS={et:'mm',precip:'mm',precipitation:'mm',rain:'mm',p_rain:'mm',rain_tot:'mm',
+co2_mole_fraction:'µmol/mol (ppm)',h2o_mole_fraction:'mmol/mol',ch4_mole_fraction:'µmol/mol',
+co2_flux:'µmol m⁻² s⁻¹',h2o_flux:'mmol m⁻² s⁻¹',ch4_flux:'µmol m⁻² s⁻¹',
+le:'W m⁻²',h:'W m⁻²',rn:'W m⁻²',g:'W m⁻²',air_temperature:'K / °C',air_pressure:'Pa',
+wind_speed:'m s⁻¹',max_wind_speed:'m s⁻¹',wind_dir:'° (deg)','u*':'m s⁻¹',rh:'%',vpd:'Pa',
+sonic_temperature:'K',co2_mixing_ratio:'µmol/mol',h2o_mixing_ratio:'mmol/mol'};
+const DT='datetime (自動合併日期與時間)';
+const DASH={
+ et:{name:'蒸散量 (ET)',title:'💧 蒸散量 (Evapotranspiration, ET) 累積統計儀表板',h1:'每日累積蒸散量 (Daily ET)',h2:'整月累積蒸散量上升走勢 (Cumulative ET)',short:'ET',re:/(^|[^a-z])et([^a-z]|$)|evapo/i,c1:'#2E7D32',c2:'#FF6F00',maxL:'🔥 單日最大 ET'},
+ rain:{name:'降雨量',title:'🌧️ 降雨量 (Precipitation / Rain) 累積統計儀表板',h1:'每日累積降雨量 (Daily Precipitation)',h2:'整月累積降雨量走勢 (Cumulative Precipitation)',short:'降雨',re:/precip|rain/i,c1:'#1565C0',c2:'#0288D1',maxL:'🌊 單日最大降雨'}};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const S={rows:[],cols:[],units:{}};
+const lab=c=>S.units[c]?`${c} [${S.units[c]}]`:c;
+const num=v=>{if(typeof v==='number')return v;v=String(v??'').trim().replace(/,/g,'');return v===''?NaN:Number(v)};
+const isBr=v=>{v=String(v??'').trim();return v.length>1&&v[0]==='['&&v.slice(-1)===']'};
+
+function pt(v){
+  v=String(v??'').trim();if(!v)return null;
+  const m=v.match(/(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);let ms;
+  if(m)ms=Date.UTC(+m[1],m[2]-1,+m[3],+(m[4]||0),(+m[5])||0,+(m[6]||0));
+  else{const x=Date.parse(v);if(isNaN(x))return null;const q=new Date(x);
+    ms=Date.UTC(q.getFullYear(),q.getMonth(),q.getDate(),q.getHours(),q.getMinutes(),q.getSeconds())}
+  return{ms,s:new Date(ms).toISOString().slice(0,19).replace('T',' ')};
+}
+function dl(name,head,rows){
+  const q=x=>{x=String(x??'');return /[",\n]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x};
+  const t='\uFEFF'+[head,...rows].map(r=>r.map(q).join(',')).join('\r\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv'}));
+  a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+
+/* ---------- 讀檔與合併 ---------- */
+async function readFile(f){
+  const o={cellDates:true,dateNF:'yyyy-mm-dd hh:mm:ss'};let wb;
+  if(/\.xlsx?$/i.test(f.name))wb=XLSX.read(await f.arrayBuffer(),{...o,type:'array'});
+  else{
+    const t=(await f.text()).replace(/^\uFEFF/,''),l=t.split(/\r?\n/,1)[0];
+    const fs=[',','\t',';','|'].map(s=>[s,l.split(s).length]).sort((a,b)=>b[1]-a[1])[0][0];
+    wb=XLSX.read(t,{type:'string',FS:fs,raw:true});
+  }
+  return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false,defval:'',dateNF:o.dateNF});
+}
+async function load(list){
+  const files=[...list].filter(f=>/\.(xlsx|xls|csv|txt)$/i.test(f.name));
+  if(!files.length)return;
+  $('stat').textContent=`正在批次解析 ${files.length} 份檔案…`;
+  const rows=[],cols=[],err=[],units={};let ok=0,unitRows=0;
+  for(const f of files){
+    try{
+      const a=await readFile(f);if(a.length<2)throw new Error('沒有資料列');
+      const h=a[0].map((x,i)=>String(x).trim()||'col'+(i+1));
+      const body=a.slice(1).filter(r=>r.some(x=>String(x).trim()!==''));
+      let ui=-1;
+      for(let i=0;i<Math.min(3,body.length);i++)if(body[i].filter(isBr).length>=2){ui=i;break}
+      if(ui>=0){
+        h.forEach((c,j)=>{const u=String(body[ui][j]??'').trim().slice(1,-1);if(u&&u!=='-'&&!(c in units))units[c]=u});
+        body.splice(ui,1);unitRows++;
+      }
+      body.forEach(r=>{const o={};h.forEach((c,j)=>o[c]=r[j]??'');rows.push(o)});
+      h.forEach(c=>{if(!cols.includes(c))cols.push(c)});ok++;
+    }catch(e){err.push(`${f.name}:${e.message}`)}
+  }
+  if(!ok){$('stat').innerHTML=`<span class="warn">所有檔案都讀取失敗:${esc(err.join(';'))}</span>`;return}
+  cols.forEach(c=>{if(!units[c]&&UNITS[c.toLowerCase().trim()])units[c]=UNITS[c.toLowerCase().trim()]});
+  const low={};cols.forEach(c=>low[c.toLowerCase().trim()]=c);
+  if(low.date&&low.time){
+    const cd=v=>{v=String(v);const m=v.match(/\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}/);return m?m[0]:v.trim()};
+    const ct=v=>{v=String(v);const m=v.match(/\d{1,2}:\d{2}(:\d{2})?\s*$/);return m?m[0].trim():v.trim()};
+    rows.forEach(r=>r[DT]=cd(r[low.date])+' '+ct(r[low.time]));
+    cols.unshift(DT);units[DT]='yyyy-mm-dd HH:MM';
+  }
+  Object.assign(S,{rows,cols,units,low});
+  $('stat').innerHTML=`<div class="ok">✅ 成功載入 ${ok} 份檔案,累計 ${rows.length.toLocaleString()} 筆、${cols.length} 個欄位。`
+   +(unitRows?`已自動辨識 ${unitRows} 份檔案的單位列並排除於資料之外。`:'')+`</div>`
+   +(err.length?`<div class="warn">${err.length} 份檔案讀取失敗並已跳過:${esc(err.join(';'))}</div>`:'');
+  init();
+}
+
+/* ---------- 介面初始化 ---------- */
+function init(){
+  $('app').hidden=false;
+  const body=[...S.rows.slice(0,5),...S.rows.slice(-5)];
+  $('prev').innerHTML='<table><tr>'+S.cols.map(c=>`<th>${esc(c)}</th>`).join('')+'</tr>'
+    +body.map(r=>'<tr>'+S.cols.map(c=>`<td>${esc(r[c])}</td>`).join('')+'</tr>').join('')+'</table>';
+  const opt=(cs,sel)=>cs.map(c=>`<option value="${esc(c)}"${c===sel?' selected':''}>${esc(lab(c))}</option>`).join('');
+  $('ts-time').innerHTML=opt(S.cols,S.cols[0]);
+  S.sel=[];msR();
+  for(const k in DASH){
+    const c=DASH[k],pick=S.cols.find(x=>c.re.test(x))||S.cols[0];
+    $('p-'+k).innerHTML=`<h3>${c.title}</h3><div class="row">
+      <div><label>時間 / 日期基準欄位</label><select id="${k}-time">${opt(S.cols,S.cols[0])}</select></div>
+      <div><label>${c.name} 欄位</label><select id="${k}-val">${opt(S.cols,pick)}</select></div></div><div id="${k}-out"></div>`;
+    $(k+'-time').onchange=$(k+'-val').onchange=()=>drawDash(k);
+  }
+  show('ts');
+}
+function msR(){
+  $('ts-tags').innerHTML=S.sel.map(c=>`<span class="tag">${esc(lab(c))}<i data-i="${S.cols.indexOf(c)}">×</i></span>`).join('');
+  $('ts-q').placeholder=S.sel.length?'':'Choose an option';
+  const q=$('ts-q').value.toLowerCase(),ex=[DT,S.low.date,S.low.time];
+  const l=S.cols.filter(c=>!ex.includes(c)&&!S.sel.includes(c)&&lab(c).toLowerCase().includes(q));
+  $('ts-dd').innerHTML=l.length?l.map(c=>`<div class="it" data-i="${S.cols.indexOf(c)}">${esc(lab(c))}</div>`).join(''):'<div class="hint" style="padding:8px 14px">沒有符合的欄位</div>';
+}
+function msSet(a){S.sel=a;$('ts-q').value='';msR();drawTS()}
+function plot(id,d,l){
+  if(!window.Plotly){$(id).innerHTML='<div class="warn">⚠ 圖表函式庫載入失敗(網路可能擋住了 CDN)。請確認網路連線後重新整理頁面。</div>';return}
+  const g={gridcolor:'#31333f',zerolinecolor:'#555a6b'};
+  l.xaxis=l.xaxis||{};l.yaxis=l.yaxis||{};
+  Object.keys(l).filter(k=>/^[xy]axis/.test(k)).forEach(k=>l[k]={...g,...l[k]});
+  Object.assign(l,{paper_bgcolor:'rgba(0,0,0,0)',plot_bgcolor:'rgba(0,0,0,0)',font:{color:'#fafafa'},
+    colorway:['#83c9ff','#ff2b2b','#ffabab','#29b09d','#7defa1','#ff8700','#d5dae5']});
+  Plotly.newPlot(id,d,l,{responsive:true});
+}
+function show(t){
+  document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
+  document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('on',p.id==='p-'+t));
+  t==='ts'?drawTS():drawDash(t);
+}
+
+/* ---------- 時間序列 ---------- */
+function drawTS(){
+  const tc=$('ts-time').value,fi=$('ts-inv').checked,out=$('ts-out');
+  const vs=S.sel;
+  if(!vs.length){out.innerHTML='<p class="hint">請在上方勾選要分析的數值欄位。</p>';return}
+  const m=new Map();
+  for(const r of S.rows){
+    const t=pt(r[tc]);if(!t)continue;
+    const v=vs.map(c=>{const x=num(r[c]);return fi&&x<=-9990?NaN:x});
+    if(v.every(isNaN))continue;
+    const rr={...r};rr[tc]=t.s;vs.forEach((c,i)=>rr[c]=isNaN(v[i])?'':v[i]);
+    m.set(t.ms,{t:t.s,v,r:rr});
+  }
+  const d=[...m.entries()].sort((a,b)=>a[0]-b[0]).map(e=>e[1]);
+  if(!d.length){out.innerHTML='<p class="warn">⚠ 篩選後無有效數據,請確認時間與數值內容格式。</p>';return}
+  const t0=d[0].t.slice(0,16),t1=d[d.length-1].t.slice(0,16),n=vs.length,sep=$('ts-sep').checked;
+  const us=[...new Set(vs.map(c=>S.units[c]).filter(Boolean))];
+  const yl=n===1?lab(vs[0]):us.length===1?`數值 [${us[0]}]`:'數值 (請見圖例各指標單位)';
+  out.innerHTML=`<p class="info">📊 分析區間:${t0} 至 ${t1}(有效時間點 ${d.length.toLocaleString()} 點)</p><div id="ts-plot"></div>
+    <button class="act" id="ts-dl">下載整月合併清洗後的 CSV</button>`;
+  const tr=vs.map((c,i)=>({x:d.map(p=>p.t),y:d.map(p=>isNaN(p.v[i])?null:p.v[i]),name:lab(c),
+    type:d.length>5000?'scattergl':'scatter',mode:d.length<=500?'lines+markers':'lines',
+    xaxis:'x',yaxis:sep&&i?'y'+(i+1):'y'}));
+  const lay={title:`時間趨勢分析(${t0} ~ ${t1})`,hovermode:'x unified',legend:{title:{text:'指標名稱 [單位]'}},
+    height:sep?200*n+120:500,margin:{t:50,r:20}};
+  if(sep){vs.forEach((c,i)=>lay[i?'yaxis'+(i+1):'yaxis']={domain:[1-(i+1)/n+.02,1-i/n-.02],title:{text:lab(c)}});
+    lay.xaxis={anchor:n>1?'y'+n:'y',title:{text:'日期時間'}}}
+  else{lay.yaxis={title:{text:yl}};lay.xaxis={title:{text:'日期時間'}}}
+  plot('ts-plot',tr,lay,{responsive:true});
+  $('ts-dl').onclick=()=>{
+    const cs=S.cols.filter(c=>c!==DT||tc===DT||true);
+    dl(`merged_flux_data_${d[0].t.slice(0,10).replace(/-/g,'')}_${d[d.length-1].t.slice(0,10).replace(/-/g,'')}.csv`,
+      cs.map(lab),d.map(p=>cs.map(c=>p.r[c])));
+  };
+}
+
+/* ---------- ET / 降雨 每日累積 ---------- */
+function drawDash(k){
+  const c=DASH[k],tc=$(k+'-time').value,vc=$(k+'-val').value,out=$(k+'-out'),m=new Map();
+  for(const r of S.rows){
+    const t=pt(r[tc]);let x=num(r[vc]);
+    if(!t||isNaN(x)||x<=-9990)continue;if(x<0)x=0;
+    const d=t.s.slice(0,10),o=m.get(d)||{s:0,n:0,x:0};o.s+=x;o.n++;o.x=Math.max(o.x,x);m.set(d,o);
+  }
+  if(!m.size){out.innerHTML='<p class="warn">⚠ 所選欄位無有效數值,請確認欄位與時間格式。</p>';return}
+  let cum=0;
+  const D=[...m.keys()].sort().map(d=>{const o=m.get(d);cum+=o.s;return{d,s:o.s,c:cum,n:o.n,x:o.x}});
+  const tot=cum,N=D.length,mx=D.reduce((a,b)=>b.s>a.s?b:a),f=v=>v.toFixed(2);
+  const rd=D.filter(r=>r.s>=0.1).length;
+  const K=k==='et'
+    ?[['🗓️ 觀測天數',N+' 天'],['💧 整月總累積 ET',f(tot)+' mm'],['📊 日平均累積 ET',f(tot/N)+' mm/天'],[c.maxL,f(mx.s)+' mm','日期:'+mx.d]]
+    :[['🗓️ 觀測天數',N+' 天'],['🌧️ 整月總降雨量',f(tot)+' mm'],['☔ 降雨日數 (≥0.1mm)',rd+` 天(佔比 ${(rd/N*100).toFixed(1)}%)`],[c.maxL,f(mx.s)+' mm','日期:'+mx.d]];
+  const rng=`${D[0].d} ~ ${D[N-1].d}`;
+  out.innerHTML=`<div class="kpis">${K.map(x=>`<div class="kpi"><small>${x[0]}</small><b>${x[1]}</b>${x[2]?`<small>${x[2]}</small>`:''}</div>`).join('')}</div>
+    <hr><h3>📊 ${c.h1}</h3><div id="${k}-bar"></div><h3>📈 ${c.h2}</h3><div id="${k}-line"></div>
+    <details><summary>檢視每日累積數值清單</summary><div class="tw"><table><tr><th>日期</th><th>當日累積${c.short} (mm)</th><th>累計總量 (mm)</th><th>當日有效記錄點數</th><th>單日瞬時最大值</th></tr>
+    ${D.map(r=>`<tr><td>${r.d}</td><td>${f(r.s)}</td><td>${f(r.c)}</td><td>${r.n}</td><td>${r.x}</td></tr>`).join('')}</table></div></details>
+    <button class="act" id="${k}-dl">下載每日${c.short}摘要報表 (CSV)</button>`;
+  const x=D.map(r=>r.d),cfg={responsive:true},ax={type:'category',title:{text:'日期'}};
+  plot(k+'-bar',[{type:'bar',x,y:D.map(r=>r.s),text:D.map(r=>f(r.s)),textposition:'outside',
+    marker:{color:c.c1},hovertemplate:'<b>日期</b>: %{x}<br><b>當日累積</b>: %{y:.2f} mm<extra></extra>'}],
+    {title:`每日累積${c.name}(${rng})`,bargap:.45,xaxis:ax,yaxis:{title:{text:`每日累積 ${c.short} (mm/day)`},range:[0,mx.s*1.25||5]},height:420,margin:{t:50}},cfg);
+  plot(k+'-line',[{type:'scatter',mode:'lines+markers',x,y:D.map(r=>r.c),line:{color:c.c2,width:3},marker:{size:8,color:c.c2},
+    hovertemplate:'<b>日期</b>: %{x}<br><b>整月累計</b>: %{y:.2f} mm<extra></extra>'}],
+    {title:`整月累積${c.name}走勢(${rng})`,xaxis:ax,yaxis:{title:{text:'整月累計總量 (mm)'}},height:380,margin:{t:50}},cfg);
+  $(k+'-dl').onclick=()=>dl(`daily_${k}_summary_${D[0].d}_to_${D[N-1].d}.csv`,
+    ['日期',`當日累積${c.short} (mm)`,'累計總量 (mm)','當日有效記錄點數','單日瞬時最大值'],
+    D.map(r=>[r.d,f(r.s),f(r.c),r.n,r.x]));
+}
+
+/* ---------- 事件 ---------- */
+const drop=$('drop');
+drop.onclick=()=>$('file').click();
+$('file').onchange=e=>load(e.target.files);
+['dragover','dragenter'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('on')}));
+['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('on')}));
+drop.addEventListener('drop',e=>load(e.dataTransfer.files));
+document.querySelector('.tabs').onclick=e=>{if(e.target.dataset.t)show(e.target.dataset.t)};
+$('ts-time').onchange=$('ts-inv').onchange=$('ts-sep').onchange=drawTS;
+const ms=$('ts-ms');
+ms.onclick=e=>{
+  const x=e.target.closest('[data-i]');
+  if(x&&x.tagName==='I')return msSet(S.sel.filter(c=>c!==S.cols[x.dataset.i]));
+  if(x&&x.classList.contains('it')){ms.classList.remove('open');return msSet([...S.sel,S.cols[x.dataset.i]])}
+  if(e.target.id==='ts-clr')return msSet([]);
+  ms.classList.add('open');$('ts-q').focus();
+};
+$('ts-q').oninput=()=>{ms.classList.add('open');msR()};
+$('ts-q').onkeydown=e=>{
+  if(e.key==='Backspace'&&!e.target.value&&S.sel.length)msSet(S.sel.slice(0,-1));
+  if(e.key==='Enter'){const f=$('ts-dd').querySelector('.it');if(f){ms.classList.remove('open');msSet([...S.sel,S.cols[f.dataset.i]])}}
+};
+document.addEventListener('click',e=>{if(!e.composedPath().includes(ms))ms.classList.remove('open')});
+</script>
+</body>
+</html>
